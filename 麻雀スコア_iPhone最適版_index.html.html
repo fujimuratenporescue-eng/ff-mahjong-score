@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>麻雀スコア（iPhone最適）</title>
+<style>
+  :root{
+    --b:#e6e8ee; --bg:#f6f7f9; --ui:#dfe3ee;
+    --neg:#c00000; --pos:#0a7a2f;
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-top: env(safe-area-inset-top, 0px);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans JP","Hiragino Kaku Gothic ProN",sans-serif;
+    background:var(--bg); color:#111;
+    padding-bottom: calc(84px + var(--safe-bottom)); /* 下バー分 */
+  }
+
+  /* === 上部：合計バー（iPhoneでもタップを邪魔しない） === */
+  .top{
+    position:sticky; top:0; z-index:5;
+    background:#fff; border-bottom:1px solid var(--b);
+    padding-top: var(--safe-top);
+  }
+  .topRow{
+    display:flex; gap:8px; flex-wrap:wrap; align-items:center;
+    padding:8px 10px;
+  }
+  .title{font-size:13px;font-weight:700}
+  .pill{
+    border:1px solid var(--b); border-radius:999px;
+    padding:6px 10px; background:#fbfcff; font-size:12px;
+    white-space:nowrap;
+  }
+  .pill b{font-size:13px}
+  .rk{font-size:11px;color:#333;margin-right:6px}
+  .neg{color:var(--neg);font-weight:800}
+  .pos{color:var(--pos);font-weight:800}
+
+  /* === シート === */
+  .wrap{padding:10px}
+  .card{background:#fff;border:1px solid var(--b);border-radius:12px;padding:8px;margin:10px 0}
+  .muted{color:#666;font-size:12px;line-height:1.4}
+
+  table{
+    width:100%;
+    border-collapse:collapse;
+    table-layout:fixed;
+    background:#fff;
+  }
+  th,td{
+    border:1px solid var(--b);
+    padding:0;
+    text-align:center;
+    font-size:12px;
+  }
+  th{background:#fbfcff}
+
+  input.cell, input.name{
+    width:100%;
+    height:34px;
+    border:0;
+    margin:0;
+    padding:0 4px;
+    font-size:12px;
+    text-align:center;
+    background:transparent;
+    outline:none;
+  }
+  input.cell:focus{background:#fffbe6}
+  input.name{font-weight:700}
+
+  .tfoot td{background:#fff;font-weight:800;padding:6px;line-height:1.2}
+  .yenSmall{font-size:11px;font-weight:800}
+
+  /* === 下：操作バー（iPhone向け・大きいボタン） === */
+  .bottomBar{
+    position:fixed; left:0; right:0; bottom:0; z-index:20;
+    background:#fff; border-top:1px solid var(--b);
+    padding:10px 10px calc(10px + var(--safe-bottom));
+  }
+  .barGrid{
+    display:grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    gap:8px;
+  }
+  .btn{
+    appearance:none; -webkit-appearance:none;
+    border:1px solid var(--ui);
+    background:#fff;
+    border-radius:12px;
+    padding:10px 8px;
+    font-size:13px;
+    font-weight:700;
+    text-align:center;
+    user-select:none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btnPrimary{background:#111;color:#fff;border-color:#111}
+  .btnDanger{color:var(--neg);border-color:#f0c0c8}
+  .btnWide{grid-column: span 2}
+
+  .subRow{
+    display:flex; gap:8px; align-items:center; flex-wrap:wrap;
+    margin-top:8px;
+  }
+  select{
+    font-size:13px;
+    padding:10px 10px;
+    border-radius:12px;
+    border:1px solid var(--ui);
+    background:#fff;
+  }
+  .selWide{flex:1; min-width:200px}
+
+  /* === iOS Safari対策：モーダル（confirm/prompt不使用） === */
+  .modalBackdrop{
+    position:fixed; inset:0; z-index:50;
+    background:rgba(0,0,0,.35);
+    display:none;
+    align-items:center; justify-content:center;
+    padding:20px;
+  }
+  .modal{
+    width:min(520px, 100%);
+    background:#fff;
+    border:1px solid var(--b);
+    border-radius:16px;
+    padding:14px;
+  }
+  .modalTitle{font-weight:800;margin-bottom:8px}
+  .modalText{font-size:13px;line-height:1.4;color:#222;margin-bottom:12px}
+  .modalActions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+  .modal input{
+    width:100%;
+    padding:12px 10px;
+    border-radius:12px;
+    border:1px solid var(--ui);
+    font-size:14px;
+    margin:8px 0 12px;
+  }
+
+  /* 小さめ画面でボタン折り返し */
+  @media (max-width: 380px){
+    .barGrid{grid-template-columns: 1fr 1fr}
+    .btnWide{grid-column: span 2}
+  }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="topRow">
+    <div class="title">麻雀スコア（iPhone最適）</div>
+    <span class="pill">人数 <b id="pLabel">4</b></span>
+    <span class="pill">回数 <b id="handCount">12</b></span>
+    <span class="pill">レート <b id="rateLabel">×50</b></span>
+  </div>
+  <div class="topRow" id="totalsBar"></div>
+</div>
+
+<div class="wrap">
+  <div class="card">
+    <div class="muted">
+      ・入力は「＋」「－」に数字を入れるだけ（合計は上に固定）<br>
+      ・結果を保存 → 履歴から見返し／復元できる（iPhone対応でconfirm/promptなし）
+    </div>
+  </div>
+
+  <div class="card" style="padding:6px">
+    <table id="sheet"></table>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:800;margin-bottom:8px">履歴</div>
+    <div class="muted" style="margin-bottom:10px">保存した結果を選んで「表示」で復元（いまのシートは上書き）。</div>
+    <div class="subRow">
+      <select id="historySelect" class="selWide"></select>
+      <button class="btn" id="historyShow" type="button">表示</button>
+      <button class="btn btnDanger" id="historyDel" type="button">削除</button>
+    </div>
+    <div class="subRow">
+      <button class="btn" id="historyExport" type="button">JSON出力</button>
+      <button class="btn btnDanger" id="historyClear" type="button">全削除</button>
+    </div>
+  </div>
+</div>
+
+<!-- 下操作バー -->
+<div class="bottomBar">
+  <div class="barGrid">
+    <button class="btn" id="playersBtn" type="button">人数</button>
+    <button class="btn" id="rateBtn" type="button">レート</button>
+    <button class="btn btnPrimary" id="addHand" type="button">回数＋</button>
+    <button class="btn" id="saveCurrent" type="button">続き保存</button>
+    <button class="btn btnPrimary btnWide" id="saveRecord" type="button">結果を保存（履歴）</button>
+    <button class="btn btnDanger btnWide" id="reset" type="button">リセット</button>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modalBackdrop" id="modal">
+  <div class="modal">
+    <div class="modalTitle" id="mTitle">タイトル</div>
+    <div class="modalText" id="mText">本文</div>
+    <div id="mBody"></div>
+    <div class="modalActions" id="mActions"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  const MAX_HANDS = 50;
+  const MAX_PLAYERS = 5;
+
+  const STORE_KEY   = "mj_iphone_current_v1";
+  const HISTORY_KEY = "mj_iphone_history_v1";
+
+  function esc(s){return String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]))}
+  function num(v){const n=Number(String(v).replace(/,/g,"").trim());return Number.isFinite(n)?n:0}
+  function nowId(){return String(Date.now()) + "_" + Math.random().toString(16).slice(2)}
+
+  let state = {
+    players:4,
+    hands:12,
+    rate:50,
+    names:["A","B","C","D","E"],
+    plus:[],
+    minus:[]
+  };
+
+  function ensureShape(fromRow=0){
+    for(let r=fromRow;r<state.hands;r++){
+      if(!state.plus[r])  state.plus[r]  = Array.from({length:MAX_PLAYERS},()=> "");
+      if(!state.minus[r]) state.minus[r] = Array.from({length:MAX_PLAYERS},()=> "");
+      while(state.plus[r].length  < MAX_PLAYERS) state.plus[r].push("");
+      while(state.minus[r].length < MAX_PLAYERS) state.minus[r].push("");
+    }
+    while(state.names.length < MAX_PLAYERS) state.names.push(String.fromCharCode(65+state.names.length));
+  }
+
+  function colgroupHtml(p){
+    // iPhone縦でもズレずに収まる設計
+    const first = 32;
+    const col = 34;
+    let c = "<colgroup>";
+    c += `<col style="width:${first}px">`;
+    for(let i=0;i<p;i++) c += `<col style="width:${col}px"><col style="width:${col}px">`;
+    c += "</colgroup>";
+    return c;
+  }
+
+  function computeTotals(){
+    ensureShape(0);
+    const p=state.players,h=state.hands;
+    const totals = Array.from({length:p}, ()=>0);
+    for(let r=0;r<h;r++){
+      for(let i=0;i<p;i++){
+        totals[i] += num(state.plus[r][i]) - num(state.minus[r][i]);
+      }
+    }
+    return totals;
+  }
+
+  function renderTable(){
+    ensureShape(0);
+    const p=state.players,h=state.hands;
+
+    let html = colgroupHtml(p);
+
+    html += "<thead>";
+    html += "<tr><th rowspan='2'>#</th>";
+    for(let i=0;i<p;i++){
+      html += `<th colspan="2"><input class="name" data-i="${i}" value="${esc(state.names[i])}"></th>`;
+    }
+    html += "</tr><tr>";
+    for(let i=0;i<p;i++) html += "<th>＋</th><th>－</th>";
+    html += "</tr></thead>";
+
+    html += "<tbody>";
+    for(let r=0;r<h;r++){
+      html += `<tr><td>${r+1}</td>`;
+      for(let i=0;i<p;i++){
+        html += `<td><input class="cell plus" inputmode="numeric" data-r="${r}" data-i="${i}" value="${esc(state.plus[r][i])}"></td>`;
+        html += `<td><input class="cell minus" inputmode="numeric" data-r="${r}" data-i="${i}" value="${esc(state.minus[r][i])}"></td>`;
+      }
+      html += "</tr>";
+    }
+    html += "</tbody>";
+
+    html += "<tfoot class='tfoot'><tr><td>計</td>";
+    for(let i=0;i<p;i++) html += `<td colspan="2" id="sum${i}"></td>`;
+    html += "</tr></tfoot>";
+
+    $("sheet").innerHTML = html;
+
+    // bind names
+    document.querySelectorAll("input.name").forEach(inp=>{
+      inp.addEventListener("input", e=>{
+        const i=+e.target.dataset.i;
+        state.names[i] = (e.target.value || String.fromCharCode(65+i)).trim();
+        renderTotals();
+      }, {passive:true});
+    });
+
+    // bind cells
+    document.querySelectorAll("input.cell").forEach(inp=>{
+      inp.addEventListener("input", e=>{
+        const r=+e.target.dataset.r, i=+e.target.dataset.i;
+        if(e.target.classList.contains("plus")) state.plus[r][i] = e.target.value;
+        else state.minus[r][i] = e.target.value;
+        renderTotals();
+      }, {passive:true});
+    });
+
+    renderTotals();
+  }
+
+  function renderTotals(){
+    const p=state.players;
+    const totals = computeTotals();
+
+    // rank
+    const order = Array.from({length:p}, (_,i)=>i).sort((a,b)=> totals[b]-totals[a]);
+    const rank = Array(p).fill(0);
+    order.forEach((idx, pos)=> rank[idx] = pos+1);
+
+    $("pLabel").textContent = String(state.players);
+    $("handCount").textContent = String(state.hands);
+    $("rateLabel").textContent = "×" + String(state.rate);
+
+    $("totalsBar").innerHTML = totals.map((t,i)=>{
+      const ptsCls = t<0 ? "neg" : "pos";
+      const yen = t * state.rate;
+      const yenCls = yen<0 ? "neg" : "pos";
+      return `<span class="pill"><span class="rk">${rank[i]}位</span><b>${esc(state.names[i])}</b> <span class="${ptsCls}">${t>=0?"+":""}${t.toLocaleString()}点</span> <span class="${yenCls}" style="margin-left:6px">${yen>=0?"+":""}${yen.toLocaleString()}円</span></span>`;
+    }).join("");
+
+    for(let i=0;i<p;i++){
+      const el = document.getElementById("sum"+i);
+      if(!el) continue;
+      const t = totals[i];
+      const yen = t * state.rate;
+      const ptsCls = t<0 ? "neg" : "pos";
+      const yenCls = yen<0 ? "neg" : "pos";
+      el.innerHTML =
+        `<span class="${ptsCls}">${t>=0?"+":""}${t.toLocaleString()}点</span> ` +
+        `<span class="${yenCls} yenSmall">（${yen>=0?"+":""}${yen.toLocaleString()}円）</span>`;
+    }
+  }
+
+  /* ===== iPhone対応モーダル ===== */
+  function openModal({title, text, bodyHtml="", actions=[]}){
+    $("mTitle").textContent = title || "";
+    $("mText").textContent = text || "";
+    $("mBody").innerHTML = bodyHtml || "";
+    const actionsEl = $("mActions");
+    actionsEl.innerHTML = "";
+    actions.forEach(a=>{
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn" + (a.primary ? " btnPrimary" : "") + (a.danger ? " btnDanger" : "");
+      btn.textContent = a.label;
+      btn.addEventListener("click", ()=>{ try{ a.onClick?.(); } finally { if(a.close!==false) closeModal(); }});
+      actionsEl.appendChild(btn);
+    });
+    $("modal").style.display = "flex";
+  }
+  function closeModal(){ $("modal").style.display = "none"; }
+  $("modal").addEventListener("click", (e)=>{ if(e.target.id==="modal") closeModal(); });
+
+  /* ===== 履歴 ===== */
+  function loadHistory(){
+    try{ return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]") || []; }
+    catch{ return []; }
+  }
+  function saveHistory(list){ localStorage.setItem(HISTORY_KEY, JSON.stringify(list)); }
+  function fmtDate(ts){
+    const d = new Date(ts);
+    const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,"0"), da=String(d.getDate()).padStart(2,"0");
+    const hh=String(d.getHours()).padStart(2,"0"), mm=String(d.getMinutes()).padStart(2,"0");
+    return `${y}-${m}-${da} ${hh}:${mm}`;
+  }
+  function refreshHistoryUI(){
+    const sel = $("historySelect");
+    const list = loadHistory().sort((a,b)=> b.ts-a.ts);
+    sel.innerHTML = "";
+    if(list.length===0){
+      const opt=document.createElement("option");
+      opt.value=""; opt.textContent="（履歴なし）";
+      sel.appendChild(opt);
+      return;
+    }
+    list.forEach(item=>{
+      const opt=document.createElement("option");
+      opt.value=item.id;
+      const memo = item.memo ? ` / ${item.memo}` : "";
+      opt.textContent = `${fmtDate(item.ts)} / ${item.players}人 / ×${item.rate}${memo}`;
+      sel.appendChild(opt);
+    });
+  }
+  function snapshot(){ ensureShape(0); return JSON.parse(JSON.stringify(state)); }
+
+  function saveRecordFlow(){
+    // 文字入力はモーダル内inputで（prompt禁止）
+    openModal({
+      title:"結果を保存",
+      text:"保存名（空でもOK）を入れて「保存」",
+      bodyHtml:`<input id="memoInput" placeholder="例：夜の半荘 / 12-18" />`,
+      actions:[
+        {label:"キャンセル"},
+        {label:"保存", primary:true, onClick:()=>{
+          const memo = (document.getElementById("memoInput")?.value || "").trim();
+          const list = loadHistory();
+          const snap = snapshot();
+          list.push({
+            id: nowId(),
+            ts: Date.now(),
+            memo,
+            players: snap.players,
+            hands: snap.hands,
+            rate: snap.rate,
+            state: snap
+          });
+          // 最大100件
+          list.sort((a,b)=> b.ts-a.ts);
+          saveHistory(list.slice(0,100));
+          refreshHistoryUI();
+        }}
+      ]
+    });
+    // iOSでキーボードを確実に出す
+    setTimeout(()=>{ document.getElementById("memoInput")?.focus(); }, 50);
+  }
+
+  function showHistory(){
+    const id = $("historySelect").value;
+    if(!id) return;
+    openModal({
+      title:"履歴を表示",
+      text:"この履歴を復元します。いまのシートは上書きされます。",
+      actions:[
+        {label:"キャンセル"},
+        {label:"表示", primary:true, onClick:()=>{
+          const list = loadHistory();
+          const item = list.find(x=>x.id===id);
+          if(!item) return;
+          state = item.state;
+          ensureShape(0);
+          renderTable();
+        }}
+      ]
+    });
+  }
+
+  function deleteHistory(){
+    const id = $("historySelect").value;
+    if(!id) return;
+    openModal({
+      title:"履歴を削除",
+      text:"この履歴を削除します。",
+      actions:[
+        {label:"キャンセル"},
+        {label:"削除", danger:true, onClick:()=>{
+          let list = loadHistory();
+          list = list.filter(x=>x.id!==id);
+          saveHistory(list);
+          refreshHistoryUI();
+        }}
+      ]
+    });
+  }
+
+  function clearHistory(){
+    openModal({
+      title:"履歴を全削除",
+      text:"履歴をすべて削除します。",
+      actions:[
+        {label:"キャンセル"},
+        {label:"全削除", danger:true, onClick:()=>{
+          localStorage.removeItem(HISTORY_KEY);
+          refreshHistoryUI();
+        }}
+      ]
+    });
+  }
+
+  function exportHistoryJson(){
+    const list = loadHistory();
+    const blob = new Blob([JSON.stringify(list, null, 2)], {type:"application/json"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "mj_history.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  /* ===== 操作（下バー） ===== */
+  function pickPlayers(){
+    openModal({
+      title:"人数",
+      text:"人数を選択",
+      bodyHtml:`
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+          <button class="btn" type="button" id="p3">3人</button>
+          <button class="btn" type="button" id="p4">4人</button>
+          <button class="btn" type="button" id="p5">5人</button>
+        </div>
+      `,
+      actions:[{label:"閉じる"}]
+    });
+    const bind = (id,val)=>{
+      document.getElementById(id)?.addEventListener("click", ()=>{
+        state.players = val;
+        renderTable();
+        closeModal();
+      }, {once:true});
+    };
+    bind("p3",3); bind("p4",4); bind("p5",5);
+  }
+
+  function pickRate(){
+    openModal({
+      title:"レート",
+      text:"レートを選択",
+      bodyHtml:`
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button class="btn" type="button" id="r50">×50</button>
+          <button class="btn" type="button" id="r100">×100</button>
+        </div>
+      `,
+      actions:[{label:"閉じる"}]
+    });
+    const bind = (id,val)=>{
+      document.getElementById(id)?.addEventListener("click", ()=>{
+        state.rate = val;
+        renderTotals();
+        closeModal();
+      }, {once:true});
+    };
+    bind("r50",50); bind("r100",100);
+  }
+
+  function addHand(){
+    if(state.hands >= MAX_HANDS){
+      openModal({title:"最大回数", text:"最大50回までです。", actions:[{label:"OK", primary:true}]});
+      return;
+    }
+    const from = state.hands;
+    state.hands++;
+    ensureShape(from);
+    renderTable();
+    // 追加した行へスクロール
+    const rows = document.querySelectorAll("#sheet tbody tr");
+    rows[rows.length-1]?.scrollIntoView({behavior:"smooth", block:"center"});
+  }
+
+  function saveCurrent(){
+    ensureShape(0);
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    openModal({title:"保存", text:"続き用に保存しました。", actions:[{label:"OK", primary:true}]});
+  }
+
+  function loadCurrentIfAny(){
+    const raw = localStorage.getItem(STORE_KEY);
+    if(!raw) return;
+    try{
+      state = JSON.parse(raw);
+      ensureShape(0);
+    }catch{}
+  }
+
+  function resetFlow(){
+    openModal({
+      title:"リセット",
+      text:"シートを全リセットします（履歴は消えません）。",
+      actions:[
+        {label:"キャンセル"},
+        {label:"リセット", danger:true, onClick:()=>{
+          localStorage.removeItem(STORE_KEY);
+          state = {players:4,hands:12,rate:50,names:["A","B","C","D","E"],plus:[],minus:[]};
+          ensureShape(0);
+          renderTable();
+        }}
+      ]
+    });
+  }
+
+  // bind buttons
+  $("playersBtn").addEventListener("click", pickPlayers);
+  $("rateBtn").addEventListener("click", pickRate);
+  $("addHand").addEventListener("click", addHand);
+  $("saveCurrent").addEventListener("click", saveCurrent);
+  $("saveRecord").addEventListener("click", saveRecordFlow);
+  $("reset").addEventListener("click", resetFlow);
+
+  $("historyShow").addEventListener("click", showHistory);
+  $("historyDel").addEventListener("click", deleteHistory);
+  $("historyExport").addEventListener("click", exportHistoryJson);
+  $("historyClear").addEventListener("click", clearHistory);
+
+  // init
+  loadCurrentIfAny();
+  ensureShape(0);
+  renderTable();
+  refreshHistoryUI();
+})();
+</script>
+
+</body>
+</html>
